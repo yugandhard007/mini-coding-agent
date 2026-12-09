@@ -54,18 +54,48 @@ def cmd_fix(a: argparse.Namespace) -> int:
     return 0 if result.status == "finished" else 1
 
 
+def _solver(a: argparse.Namespace):
+    from .bench import claude_solver, noop_solver, oracle_solver
+
+    if a.solver == "noop":
+        return noop_solver
+    if a.solver == "oracle":
+        return oracle_solver
+    return claude_solver(a.model, a.effort, a.max_steps, a.max_minutes * 60)
+
+
+def _solver_args(a: argparse.Namespace) -> list[str]:
+    return ["--solver", a.solver, "--model", a.model, "--effort", a.effort,
+            "--max-steps", str(a.max_steps), "--max-minutes", str(a.max_minutes)]
+
+
+def cmd_bench_one(a: argparse.Namespace) -> int:
+    """Internal: run one task in this process and write its result row."""
+    import faulthandler
+    import json
+
+    from .bench import Task, run_task
+
+    out = Path(a.out_dir)
+    task = Task.load(Path(a.task_path))
+    log = open(out / "logs" / f"{task.id}.log", "w")
+    faulthandler.enable(file=log, all_threads=True)
+    faulthandler.dump_traceback_later(a.hang_dump_after, exit=True, file=log)
+    row = run_task(task, _solver(a), out)
+    faulthandler.cancel_dump_traceback_later()
+    (out / "rows" / f"{task.id}.json").write_text(json.dumps(row))
+    return 0
+
+
 def cmd_bench(a: argparse.Namespace) -> int:
-    from .bench import claude_solver, load_tasks, noop_solver, oracle_solver, run_bench
+    from .bench import isolated_runner, load_tasks, run_bench
 
     tasks = load_tasks(Path(a.task_dir), a.tasks)
     if not tasks:
         print("no tasks found", file=sys.stderr)
         return 2
-    if a.solver == "noop":
-        solver, label = noop_solver, "noop"
-    elif a.solver == "oracle":
-        solver, label = oracle_solver, "oracle"
-    else:
+    label = a.solver
+    if a.solver == "claude":
         from .bench import progress
         from .llm import ping
 
@@ -76,9 +106,12 @@ def cmd_bench(a: argparse.Namespace) -> int:
             print(f"API check failed: {type(exc).__name__}: {exc}", file=sys.stderr)
             print("Run `ant auth login` or set ANTHROPIC_API_KEY, then retry.", file=sys.stderr)
             return 2
-        solver = claude_solver(a.model, a.effort, a.max_steps, a.max_minutes * 60)
         label = f"{a.model}_{a.effort}"
-    rows, out = run_bench(tasks, solver, label, Path(a.out), workers=a.workers)
+    if a.in_process:
+        rows, out = run_bench(tasks, _solver(a), label, Path(a.out), workers=a.workers)
+    else:
+        runner = isolated_runner(_solver_args(a), a.max_minutes * 60 + 300)
+        rows, out = run_bench(tasks, None, label, Path(a.out), workers=a.workers, runner=runner)
     print((out / "summary.md").read_text())
     print(f"results: {out}")
     return 0
@@ -120,8 +153,19 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--out", default=str(REPO_ROOT / "results"))
     b.add_argument("--workers", type=int, default=1)
     b.add_argument("--max-minutes", type=float, default=15, help="time limit per task")
+    b.add_argument("--in-process", action="store_true",
+                   help="run tasks in threads of this process (default: one process per task)")
     common(b)
     b.set_defaults(func=cmd_bench)
+
+    one = sub.add_parser("_bench_one")  # internal, used by isolated runs
+    one.add_argument("task_path")
+    one.add_argument("out_dir")
+    one.add_argument("--solver", default="claude", choices=["claude", "noop", "oracle"])
+    one.add_argument("--hang-dump-after", type=int, default=1200)
+    one.add_argument("--max-minutes", type=float, default=15)
+    common(one)
+    one.set_defaults(func=cmd_bench_one)
 
     pg = sub.add_parser("ping", help="send one tiny request to check API access")
     pg.add_argument("--model", default=DEFAULT_MODEL)

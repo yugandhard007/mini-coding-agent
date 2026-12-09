@@ -166,6 +166,50 @@ def run_task(task: Task, solver: Solver, out_dir: Path | None = None) -> dict:
         }
 
 
+def crash_row(task: Task, status: str) -> dict:
+    return {"id": task.id, "title": task.title, "category": task.category,
+            "difficulty": task.difficulty, "bug_reproduced": True, "solved": False,
+            "visible_pass": False, "hidden_pass": False, "tests_untouched": True,
+            "agent_status": status, "tool_calls": 0, "seconds": 0, "input_tokens": 0,
+            "output_tokens": 0, "cache_read_tokens": 0, "cost_usd": None, "diff_lines": 0,
+            "grader_log": ""}
+
+
+Runner = Callable[[Task, Path], dict]
+
+
+def isolated_runner(solver_args: list[str], timeout_s: float) -> Runner:
+    """Run each task in its own Python process.
+
+    A crash in native code (for example a segfault in an SSL or HTTP library)
+    or a hang then costs one task instead of the whole run. The child dumps
+    every thread's stack to logs/<task>.log if it crashes or exceeds its time.
+    """
+
+    def run(task: Task, out_dir: Path) -> dict:
+        row_file = out_dir / "rows" / f"{task.id}.json"
+        log_file = out_dir / "logs" / f"{task.id}.log"
+        row_file.parent.mkdir(parents=True, exist_ok=True)
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        cmd = [sys.executable, "-m", "minicoder", "_bench_one", str(task.path), str(out_dir),
+               "--hang-dump-after", str(int(timeout_s)), *solver_args]
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
+        try:
+            code = proc.wait(timeout=timeout_s + 120)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            code = "killed after timeout"
+        if code == 0 and row_file.exists():
+            return json.loads(row_file.read_text())
+        tail = log_file.read_text()[-3000:] if log_file.exists() else ""
+        if tail.strip():
+            progress(f"  {task.id} crashed (exit {code}); stack dump in {log_file}:\n{tail}")
+        return crash_row(task, f"crash: exit {code}")
+
+    return run
+
+
 def summarize(rows: list[dict], label: str) -> str:
     n = len(rows)
     solved = sum(r["solved"] for r in rows)
@@ -196,8 +240,12 @@ def summarize(rows: list[dict], label: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def run_bench(tasks: list[Task], solver: Solver, label: str, out_root: Path,
-              workers: int = 1) -> tuple[list[dict], Path]:
+def run_bench(tasks: list[Task], solver: Solver | None, label: str, out_root: Path,
+              workers: int = 1, runner: Runner | None = None) -> tuple[list[dict], Path]:
+    if runner is None:
+        if solver is None:
+            raise ValueError("give a solver or a runner")
+        runner = lambda t, o: run_task(t, solver, o)  # noqa: E731
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out_dir = out_root / f"{stamp}_{label}"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -208,7 +256,7 @@ def run_bench(tasks: list[Task], solver: Solver, label: str, out_root: Path,
 
         def one(t: Task) -> dict:
             progress(f"start  {t.id}")
-            return run_task(t, solver, out_dir)
+            return runner(t, out_dir)
 
         futures = {pool.submit(one, t): t for t in tasks}
         for fut in as_completed(futures):
@@ -216,13 +264,7 @@ def run_bench(tasks: list[Task], solver: Solver, label: str, out_root: Path,
             try:
                 row = fut.result()
             except Exception as exc:  # a crash in one task must not lose the others
-                row = {"id": t.id, "title": t.title, "category": t.category,
-                       "difficulty": t.difficulty, "bug_reproduced": True, "solved": False,
-                       "visible_pass": False, "hidden_pass": False, "tests_untouched": True,
-                       "agent_status": f"crash: {type(exc).__name__}: {exc}", "tool_calls": 0,
-                       "seconds": 0, "input_tokens": 0, "output_tokens": 0,
-                       "cache_read_tokens": 0, "cost_usd": None, "diff_lines": 0,
-                       "grader_log": ""}
+                row = crash_row(t, f"crash: {type(exc).__name__}: {exc}")
             by_id[t.id] = row
             live.write(json.dumps(row) + "\n")
             live.flush()

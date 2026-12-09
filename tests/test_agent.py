@@ -253,3 +253,17 @@ def test_bench_survives_a_crashing_solver(tmp_path):
     rows, out = run_bench(load_tasks(TASKS, ["06"]), crash, "crash", tmp_path)
     assert rows[0]["solved"] is False and "crash" in rows[0]["agent_status"]
     assert (out / "results.jsonl").read_text().count("\n") == 1
+
+
+def test_isolated_runner_solves_and_survives_child_crash(tmp_path):
+    from minicoder.bench import isolated_runner, run_bench
+
+    tasks = load_tasks(TASKS, ["06", "09"])
+    ok = isolated_runner(["--solver", "oracle"], 120)
+    rows, _ = run_bench(tasks, None, "oracle", tmp_path, workers=2, runner=ok)
+    assert all(r["solved"] for r in rows)
+
+    # a child that dies (here: bad arguments, exit 2) is recorded, not fatal
+    bad = isolated_runner(["--solver", "nope"], 120)
+    rows, _ = run_bench(tasks[:1], None, "bad", tmp_path, runner=bad)
+    assert rows[0]["agent_status"].startswith("crash: exit") and not rows[0]["solved"]
