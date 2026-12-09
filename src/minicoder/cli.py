@@ -66,11 +66,33 @@ def cmd_bench(a: argparse.Namespace) -> int:
     elif a.solver == "oracle":
         solver, label = oracle_solver, "oracle"
     else:
-        solver, label = claude_solver(a.model, a.effort, a.max_steps), f"{a.model}_{a.effort}"
+        from .bench import progress
+        from .llm import ping
+
+        progress("checking API access ...")
+        try:
+            progress(ping(a.model))
+        except Exception as exc:
+            print(f"API check failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+            print("Run `ant auth login` or set ANTHROPIC_API_KEY, then retry.", file=sys.stderr)
+            return 2
+        solver = claude_solver(a.model, a.effort, a.max_steps, a.max_minutes * 60)
+        label = f"{a.model}_{a.effort}"
     rows, out = run_bench(tasks, solver, label, Path(a.out), workers=a.workers)
     print((out / "summary.md").read_text())
     print(f"results: {out}")
     return 0
+
+
+def cmd_ping(a: argparse.Namespace) -> int:
+    from .llm import ping
+
+    try:
+        print(ping(a.model))
+        return 0
+    except Exception as exc:
+        print(f"failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -97,8 +119,13 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--task-dir", default=str(REPO_ROOT / "bench" / "tasks"))
     b.add_argument("--out", default=str(REPO_ROOT / "results"))
     b.add_argument("--workers", type=int, default=1)
+    b.add_argument("--max-minutes", type=float, default=15, help="time limit per task")
     common(b)
     b.set_defaults(func=cmd_bench)
+
+    pg = sub.add_parser("ping", help="send one tiny request to check API access")
+    pg.add_argument("--model", default=DEFAULT_MODEL)
+    pg.set_defaults(func=cmd_ping)
 
     a = p.parse_args(argv)
     return a.func(a)

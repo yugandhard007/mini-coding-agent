@@ -86,10 +86,14 @@ class AnthropicSession:
     """
 
     def __init__(self, system: str, tools: dict[str, Tool], model: str = "claude-opus-5-5",
-                 effort: str = "high", max_tokens: int = 32_000, client: Any = None):
+                 effort: str = "high", max_tokens: int = 32_000, client: Any = None,
+                 read_timeout: float = 300.0):
         import anthropic  # imported lazily so the offline path needs no SDK
 
-        self.client = client or anthropic.Anthropic()
+        # The SDK default allows 10 minutes of silence per read and retries twice,
+        # so one stuck request could block a task for ~30 minutes. Fail faster.
+        self.client = client or anthropic.Anthropic(
+            timeout=anthropic.Timeout(read_timeout, connect=10.0), max_retries=2)
         self.model = model
         self.effort = effort
         self.max_tokens = max_tokens
@@ -157,6 +161,23 @@ class AnthropicSession:
             ],
         })
         return self._call()
+
+
+def ping(model: str, timeout: float = 60.0) -> str:
+    """One tiny request, to check credentials, network and model access quickly."""
+    import time
+
+    import anthropic
+
+    client = anthropic.Anthropic(timeout=timeout, max_retries=0)
+    t0 = time.monotonic()
+    msg = client.messages.create(
+        model=model, max_tokens=1024,
+        output_config={"effort": "low"},
+        messages=[{"role": "user", "content": "Reply with the single word: ok"}],
+    )
+    text = "".join(b.text for b in msg.content if b.type == "text").strip()
+    return f"{model} answered {text!r} in {time.monotonic() - t0:.1f}s"
 
 
 # --------------------------------------------------------------------------

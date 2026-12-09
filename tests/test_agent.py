@@ -228,3 +228,28 @@ def test_scripted_agent_solves_a_benchmark_task():
     row = run_task(task, solver)
     assert row["bug_reproduced"] and row["solved"] and row["tool_calls"] == 3
     assert PROTECTED[0] == "tests/*"
+
+
+def test_time_limit(repo):
+    import time as _time
+
+    class Slow(ScriptedSession):
+        def send_tool_results(self, results):
+            _time.sleep(0.05)
+            return super().send_tool_results(results)
+
+    looping = [Turn("", [ToolCall(str(i), "list_files", {})], "tool_use") for i in range(50)]
+    ws = Workspace(repo)
+    result = Agent(Slow(looping), build_tools(ws), ws, max_steps=100, max_seconds=0.2).run("x")
+    assert result.status == "time_limit" and result.tool_calls < 50
+
+
+def test_bench_survives_a_crashing_solver(tmp_path):
+    from minicoder.bench import run_bench
+
+    def crash(task, ws):
+        raise RuntimeError("boom")
+
+    rows, out = run_bench(load_tasks(TASKS, ["06"]), crash, "crash", tmp_path)
+    assert rows[0]["solved"] is False and "crash" in rows[0]["agent_status"]
+    assert (out / "results.jsonl").read_text().count("\n") == 1

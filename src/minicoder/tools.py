@@ -139,7 +139,7 @@ def build_tools(ws: Workspace, test_command: list[str] | None = None) -> dict[st
         try:
             proc = subprocess.run(
                 cmd, cwd=ws.root, capture_output=True, text=True,
-                timeout=TEST_TIMEOUT_S, env=env,
+                timeout=TEST_TIMEOUT_S, env=env, stdin=subprocess.DEVNULL,
             )
         except subprocess.TimeoutExpired:
             raise ToolError(f"tests timed out after {TEST_TIMEOUT_S}s (infinite loop?)") from None
