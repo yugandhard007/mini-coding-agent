@@ -1,0 +1,8 @@
+id = "09_dedupe_keeps_order"
+title = "Removing duplicates scrambles the order"
+category = "data structures"
+difficulty = "easy"
+issue = '''
+`dedupe(["b", "a", "b", "c"])` should return `["b", "a", "c"]` (first
+occurrence wins, original order kept) but the order is random.
+'''

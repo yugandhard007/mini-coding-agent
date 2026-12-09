@@ -1,0 +1,8 @@
+id = "05_parse_duration_minutes"
+title = "Duration parser treats minutes as hours"
+category = "logic"
+difficulty = "medium"
+issue = '''
+`parse_duration("90m")` returns 324000 instead of 5400 seconds. Strings like
+`"1h30m"`, `"45s"` and `"2h"` must all work.
+'''

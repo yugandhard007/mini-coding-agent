@@ -1,0 +1,9 @@
+id = "18_stack_peek_and_empty"
+title = "Stack.peek returns the bottom item"
+category = "data structures"
+difficulty = "easy"
+issue = '''
+`Stack.peek()` returns the first item pushed instead of the last. Also,
+`pop()`/`peek()` on an empty stack should raise `EmptyStackError`, not
+`IndexError`.
+'''

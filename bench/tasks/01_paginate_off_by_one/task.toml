@@ -1,0 +1,8 @@
+id = "01_paginate_off_by_one"
+title = "Pagination skips the first page of results"
+category = "off-by-one"
+difficulty = "easy"
+issue = '''
+`paginate(items, page, per_page)` is documented as 1-based, but page 1 returns
+the second block of items and the last page is always empty.
+'''

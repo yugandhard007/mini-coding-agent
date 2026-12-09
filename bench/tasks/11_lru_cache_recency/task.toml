@@ -1,0 +1,8 @@
+id = "11_lru_cache_recency"
+title = "LRU cache evicts the most recently read key"
+category = "stateful logic"
+difficulty = "hard"
+issue = '''
+Our `LRUCache` evicts entries that were just read. A `get` must count as a use,
+so the least recently *used* (read or written) key is the one evicted.
+'''

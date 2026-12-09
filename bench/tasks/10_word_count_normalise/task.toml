@@ -1,0 +1,9 @@
+id = "10_word_count_normalise"
+title = "Word counts split 'The' and 'the'"
+category = "string handling"
+difficulty = "easy"
+issue = '''
+`word_counts("The cat. the CAT!")` should give `{"the": 2, "cat": 2}`. Counting
+must ignore case and punctuation around words (apostrophes inside words, as
+in "don't", are part of the word).
+'''

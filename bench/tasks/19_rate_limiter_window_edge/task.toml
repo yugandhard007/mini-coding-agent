@@ -1,0 +1,9 @@
+id = "19_rate_limiter_window_edge"
+title = "Rate limiter blocks after the window has passed"
+category = "stateful logic"
+difficulty = "hard"
+issue = '''
+`RateLimiter(limit=2, window=60)` keeps rejecting requests even after waiting
+exactly 60 seconds, and memory grows without bound. A request at time `t`
+should count only requests in the half-open window `(t - window, t]`.
+'''

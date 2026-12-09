@@ -1,0 +1,8 @@
+id = "07_binary_search_last_element"
+title = "Binary search cannot find the last element"
+category = "boundary"
+difficulty = "medium"
+issue = '''
+`index_of(sorted_list, x)` returns -1 when `x` is the last element of the list,
+and for a one-element list.
+'''

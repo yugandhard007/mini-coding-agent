@@ -1,0 +1,9 @@
+id = "08_invoice_half_up_rounding"
+title = "Invoice line totals are a cent short"
+category = "numeric"
+difficulty = "medium"
+issue = '''
+Finance reports that `line_total(2.675, 1)` gives 2.67, but our policy is
+round-half-up to the cent, so it must be 2.68. Totals must be returned as
+`Decimal`.
+'''

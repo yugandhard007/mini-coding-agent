@@ -1,0 +1,19 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+      - name: Unit tests (offline, no API key)
+        run: python -m pytest -q
+      - name: Benchmark sanity check (no-change must be 0/20, reference fix 20/20)
+        run: |
+          python -m minicoder bench --solver noop --workers 4 | tee noop.txt
+          python -m minicoder bench --solver oracle --workers 4 | tee oracle.txt
+          grep -q "0/20 solved" noop.txt
+          grep -q "20/20 solved" oracle.txt

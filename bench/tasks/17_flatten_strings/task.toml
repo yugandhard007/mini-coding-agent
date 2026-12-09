@@ -1,0 +1,8 @@
+id = "17_flatten_strings"
+title = "flatten() splits strings into characters"
+category = "recursion"
+difficulty = "medium"
+issue = '''
+`flatten(["ab", ["c", ["d"]]])` returns `["a", "b", "c", "d"]`. Strings (and
+bytes) are values, not containers, so the result must be `["ab", "c", "d"]`.
+'''

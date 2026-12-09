@@ -1,0 +1,7 @@
+id = "06_celsius_to_fahrenheit_sign"
+title = "Celsius to Fahrenheit is 64 degrees off"
+category = "wrong operator"
+difficulty = "easy"
+issue = '''
+`c_to_f(100)` returns 148 instead of 212. Fahrenheit to Celsius is fine.
+'''

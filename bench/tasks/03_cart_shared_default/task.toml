@@ -1,0 +1,8 @@
+id = "03_cart_shared_default"
+title = "Items leak between shopping carts"
+category = "mutable default"
+difficulty = "easy"
+issue = '''
+Creating two `Cart()` objects and adding an item to one makes it show up in the
+other. Each cart must have its own items.
+'''

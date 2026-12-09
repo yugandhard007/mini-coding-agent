@@ -1,0 +1,9 @@
+id = "12_retry_swallows_error"
+title = "retry() hides the final failure"
+category = "error handling"
+difficulty = "medium"
+issue = '''
+When every attempt fails, `retry(fn, attempts=3)` returns `None` instead of
+raising the last exception, so callers think the call succeeded. It must call
+`fn` at most `attempts` times and re-raise the last error.
+'''

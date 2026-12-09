@@ -1,0 +1,9 @@
+id = "16_checkout_discount_units"
+title = "10% coupon gives almost no discount at checkout"
+category = "multi-file"
+difficulty = "hard"
+issue = '''
+A 10% coupon on a 200.00 order charges 199.80 at checkout instead of 180.00.
+`apply_discount` itself is used elsewhere and its contract (percent from 0 to
+100) must not change.
+'''

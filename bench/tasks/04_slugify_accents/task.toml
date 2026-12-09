@@ -1,0 +1,9 @@
+id = "04_slugify_accents"
+title = "slugify mangles accented titles"
+category = "string handling"
+difficulty = "medium"
+issue = '''
+`slugify("Crème Brûlée")` returns `"cr-me-br-l-e"`. Accented letters should be
+transliterated (`"creme-brulee"`), and runs of separators collapsed to one dash
+with none at either end.
+'''

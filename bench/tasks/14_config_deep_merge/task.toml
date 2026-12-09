@@ -1,0 +1,9 @@
+id = "14_config_deep_merge"
+title = "Config overrides wipe out nested defaults"
+category = "data structures"
+difficulty = "medium"
+issue = '''
+`merge(defaults, overrides)` replaces whole nested sections: overriding
+`{"db": {"port": 5433}}` loses `db.host`. Nested dicts must merge recursively,
+and neither input may be modified.
+'''

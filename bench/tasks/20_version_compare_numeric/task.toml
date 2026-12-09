@@ -1,0 +1,8 @@
+id = "20_version_compare_numeric"
+title = "Version 1.10 is treated as older than 1.9"
+category = "parsing"
+difficulty = "medium"
+issue = '''
+`is_newer("1.10.0", "1.9.2")` returns False. Versions must compare numerically
+part by part, and missing parts count as zero (`"1.2" == "1.2.0"`).
+'''

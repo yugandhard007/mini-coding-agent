@@ -1,0 +1,8 @@
+id = "13_date_range_inclusive"
+title = "Date range misses the end date"
+category = "off-by-one"
+difficulty = "easy"
+issue = '''
+`date_range(start, end)` is documented as inclusive of both ends, but the end
+date is never included.
+'''

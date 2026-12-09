@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "minicoder"
+version = "0.1.0"
+description = "A small, inspectable coding agent that fixes bugs with tools and tests, plus a 20-task bug-fix benchmark."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = ["anthropic>=2.18", "pytest>=8"]
+
+[project.scripts]
+minicoder = "minicoder.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
