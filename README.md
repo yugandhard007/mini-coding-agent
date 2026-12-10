@@ -94,7 +94,14 @@ ant auth login          # or: export ANTHROPIC_API_KEY=...
 # Fix a bug in your own project (asks before each edit)
 minicoder fix ./path/to/project "Page 1 of the results skips the first 10 items" --protect "tests/*"
 
-# Run the benchmark (about 20 short agent runs)
+# Check API access first (one tiny request, a few seconds)
+minicoder ping
+
+# Run the benchmark (20 agent runs). Progress prints live, one line per tool
+# call and per finished task; each task stops after 15 minutes (--max-minutes).
+# Each task runs in its own process: a crash or hang costs one task, and the
+# stacks of all threads are written to results/<run>/logs/<task>.log.
+minicoder bench --tasks 06 --workers 1    # one easy task first
 minicoder bench --workers 4
 minicoder bench --tasks 11 16 19          # only the hard tasks
 minicoder bench --effort medium           # compare effort levels

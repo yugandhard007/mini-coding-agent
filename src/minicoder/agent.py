@@ -44,7 +44,7 @@ class Step:
 
 @dataclass
 class RunResult:
-    status: str  # "finished" | "step_limit" | "token_limit" | "refused" | "truncated" | "error"
+    status: str  # finished | step_limit | token_limit | time_limit | refused | truncated | error
     summary: str
     steps: list[Step] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
@@ -73,12 +73,14 @@ Approver = Callable[[str, dict], bool]
 class Agent:
     def __init__(self, session: ChatSession, tools: dict[str, Tool], workspace: Workspace,
                  max_steps: int = 30, max_total_tokens: int = 1_500_000,
+                 max_seconds: float | None = 900,
                  approve: Approver | None = None, on_step: Callable[[Step], None] | None = None):
         self.session = session
         self.tools = tools
         self.ws = workspace
         self.max_steps = max_steps
         self.max_total_tokens = max_total_tokens
+        self.max_seconds = max_seconds
         self.approve = approve
         self.on_step = on_step or (lambda s: None)
 
@@ -113,6 +115,9 @@ class Agent:
                 total = result.usage.input_tokens + result.usage.output_tokens + result.usage.cache_read_tokens
                 if total > self.max_total_tokens:
                     result.status, result.summary = "token_limit", turn.text
+                    break
+                if self.max_seconds and time.monotonic() - start > self.max_seconds:
+                    result.status, result.summary = "time_limit", turn.text
                     break
 
                 outputs: list[ToolResult] = []

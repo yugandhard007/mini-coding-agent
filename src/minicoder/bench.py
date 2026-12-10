@@ -28,8 +28,9 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
 import tomllib
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -75,7 +76,8 @@ def _pytest(cwd: Path) -> tuple[bool, str]:
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     try:
         proc = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
-                              cwd=cwd, capture_output=True, text=True, timeout=120, env=env)
+                              cwd=cwd, capture_output=True, text=True, timeout=120, env=env,
+                              stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return False, "timeout"
     return proc.returncode == 0, (proc.stdout + proc.stderr)[-4000:]
@@ -97,13 +99,32 @@ def oracle_solver(task: Task, ws: Workspace) -> RunResult:
     return RunResult(status="finished", summary="reference fix", model="oracle", diff=ws.diff())
 
 
-def claude_solver(model: str, effort: str, max_steps: int) -> Solver:
+_print_lock = threading.Lock()
+
+
+def progress(msg: str) -> None:
+    """Live progress on stderr, one line per event, flushed so stalls are visible."""
+    stamp = datetime.now().strftime("%H:%M:%S")
+    with _print_lock:
+        print(f"{stamp} {msg}", file=sys.stderr, flush=True)
+
+
+def claude_solver(model: str, effort: str, max_steps: int, max_seconds: float = 900) -> Solver:
     from .llm import AnthropicSession
 
     def solve(task: Task, ws: Workspace) -> RunResult:
         tools = build_tools(ws)
         session = AnthropicSession(SYSTEM_PROMPT, tools, model=model, effort=effort)
-        return Agent(session, tools, ws, max_steps=max_steps).run(task.prompt())
+
+        def on_step(step) -> None:
+            if step.tool:
+                path = (step.args or {}).get("path") or (step.args or {}).get("target") or ""
+                progress(f"  {task.id} step {step.index}: {step.tool} {path}"
+                         + (" (error)" if step.is_error else ""))
+
+        agent = Agent(session, tools, ws, max_steps=max_steps, max_seconds=max_seconds,
+                      on_step=on_step)
+        return agent.run(task.prompt())
 
     return solve
 
@@ -145,6 +166,50 @@ def run_task(task: Task, solver: Solver, out_dir: Path | None = None) -> dict:
         }
 
 
+def crash_row(task: Task, status: str) -> dict:
+    return {"id": task.id, "title": task.title, "category": task.category,
+            "difficulty": task.difficulty, "bug_reproduced": True, "solved": False,
+            "visible_pass": False, "hidden_pass": False, "tests_untouched": True,
+            "agent_status": status, "tool_calls": 0, "seconds": 0, "input_tokens": 0,
+            "output_tokens": 0, "cache_read_tokens": 0, "cost_usd": None, "diff_lines": 0,
+            "grader_log": ""}
+
+
+Runner = Callable[[Task, Path], dict]
+
+
+def isolated_runner(solver_args: list[str], timeout_s: float) -> Runner:
+    """Run each task in its own Python process.
+
+    A crash in native code (for example a segfault in an SSL or HTTP library)
+    or a hang then costs one task instead of the whole run. The child dumps
+    every thread's stack to logs/<task>.log if it crashes or exceeds its time.
+    """
+
+    def run(task: Task, out_dir: Path) -> dict:
+        row_file = out_dir / "rows" / f"{task.id}.json"
+        log_file = out_dir / "logs" / f"{task.id}.log"
+        row_file.parent.mkdir(parents=True, exist_ok=True)
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        cmd = [sys.executable, "-m", "minicoder", "_bench_one", str(task.path), str(out_dir),
+               "--hang-dump-after", str(int(timeout_s)), *solver_args]
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
+        try:
+            code = proc.wait(timeout=timeout_s + 120)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            code = "killed after timeout"
+        if code == 0 and row_file.exists():
+            return json.loads(row_file.read_text())
+        tail = log_file.read_text()[-3000:] if log_file.exists() else ""
+        if tail.strip():
+            progress(f"  {task.id} crashed (exit {code}); stack dump in {log_file}:\n{tail}")
+        return crash_row(task, f"crash: exit {code}")
+
+    return run
+
+
 def summarize(rows: list[dict], label: str) -> str:
     n = len(rows)
     solved = sum(r["solved"] for r in rows)
@@ -175,13 +240,41 @@ def summarize(rows: list[dict], label: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def run_bench(tasks: list[Task], solver: Solver, label: str, out_root: Path,
-              workers: int = 1) -> tuple[list[dict], Path]:
+def run_bench(tasks: list[Task], solver: Solver | None, label: str, out_root: Path,
+              workers: int = 1, runner: Runner | None = None) -> tuple[list[dict], Path]:
+    if runner is None:
+        if solver is None:
+            raise ValueError("give a solver or a runner")
+        runner = lambda t, o: run_task(t, solver, o)  # noqa: E731
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out_dir = out_root / f"{stamp}_{label}"
     out_dir.mkdir(parents=True, exist_ok=True)
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        rows = list(pool.map(lambda t: run_task(t, solver, out_dir), tasks))
+    progress(f"{len(tasks)} tasks, {workers} worker(s), writing to {out_dir}")
+    by_id: dict[str, dict] = {}
+    with ThreadPoolExecutor(max_workers=workers) as pool, \
+            open(out_dir / "results.jsonl", "a") as live:
+
+        def one(t: Task) -> dict:
+            progress(f"start  {t.id}")
+            return runner(t, out_dir)
+
+        futures = {pool.submit(one, t): t for t in tasks}
+        for fut in as_completed(futures):
+            t = futures[fut]
+            try:
+                row = fut.result()
+            except Exception as exc:  # a crash in one task must not lose the others
+                row = crash_row(t, f"crash: {type(exc).__name__}: {exc}")
+            by_id[t.id] = row
+            live.write(json.dumps(row) + "\n")
+            live.flush()
+            done = len(by_id)
+            solved = sum(r["solved"] for r in by_id.values())
+            cost = f" ${row['cost_usd']:.3f}" if row.get("cost_usd") is not None else ""
+            progress(f"done   {t.id}: {'SOLVED' if row['solved'] else 'failed'} "
+                     f"({row['agent_status']}, {row['tool_calls']} calls, {row['seconds']}s{cost}) "
+                     f"[{done}/{len(tasks)}, {solved} solved]")
+    rows = [by_id[t.id] for t in tasks]
     (out_dir / "results.json").write_text(json.dumps(rows, indent=2))
     (out_dir / "summary.md").write_text(summarize(rows, label))
     return rows, out_dir
