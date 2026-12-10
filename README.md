@@ -7,6 +7,10 @@ reproduces the failure, edits the code and re-runs the tests until they pass.
 It ships with a **20-task bug-fix benchmark** with hidden tests, so its pass
 rate is measured instead of claimed.
 
+**Demo** (live run of the three hardest benchmark tasks, all solved; recorded with Claude): [full video with captions](assets/demo.mp4)
+
+![Demo](assets/demo.gif)
+
 The whole agent is under 1,000 lines with no agent framework, so every
 decision (the loop, the tools, the guards) is visible and easy to change.
 
